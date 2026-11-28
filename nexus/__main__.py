@@ -4,6 +4,7 @@ import time
 from .collector import Collector
 from .server import serve
 from .history import History
+from .lab import SCENARIOS, run_lab, prompt
 import sqlite3
 import sys
 
@@ -11,6 +12,13 @@ import sys
 def main():
     parser = argparse.ArgumentParser(prog="nexus")
     commands = parser.add_subparsers(dest="cmd", required=True)
+    lab=commands.add_parser("lab",help="run bounded private worker experiments").add_subparsers(dest="operation",required=True)
+    lab.add_parser("list")
+    lab.add_parser("reports")
+    lab.add_parser("audit")
+    experiment=lab.add_parser("run")
+    experiment.add_argument("scenario",choices=SCENARIOS)
+    experiment.add_argument("--dry-run",action="store_true",help="diagnose and propose without repairing")
     server = commands.add_parser("serve", help="open a local read-only telemetry console")
     server.add_argument("--port", type=int, default=0)
     server.add_argument("--interval", type=float, default=2)
@@ -26,6 +34,19 @@ def main():
         commands.add_parser(name)
     commands.add_parser("inspect").add_argument("pid", type=int)
     args = parser.parse_args()
+    if args.cmd=="lab":
+        if args.operation=="list":
+            print("\n".join(SCENARIOS))
+            return
+        store=History()
+        if args.operation in ("reports","audit"):
+            print(json.dumps(store.query("/benchmarks" if args.operation=="reports" else "/audit"),indent=2))
+            return
+        result=run_lab(args.scenario,store,prompt,dry_run=args.dry_run)
+        print(json.dumps(result,indent=2))
+        if not result["diagnosis_correct"] or (not args.dry_run and not result["recovery_success"]):
+            parser.exit(1)
+        return
     if args.cmd == "serve":
         if not 0 <= args.port <= 65535 or not .5 <= args.interval <= 300:
             parser.error("port must be 0–65535 and interval 0.5–300 seconds")

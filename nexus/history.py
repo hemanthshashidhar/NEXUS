@@ -82,7 +82,7 @@ class History:
                     raise ValueError("invalid frame")
                 row=db.execute("SELECT body FROM frames WHERE id=?", (int(query),)).fetchone()
                 return json.loads(zlib.decompress(row[0])) if row else None
-            kind={"/incidents":"incident","/benchmarks":"benchmark"}[path]
+            kind={"/incidents":"incident","/benchmarks":"benchmark","/audit":"audit"}[path]
             return [dict(json.loads(b),id=i,time=t) for i,t,b in db.execute(
                 "SELECT id,t,body FROM reports WHERE kind=? ORDER BY id DESC LIMIT 100",(kind,))]
 
