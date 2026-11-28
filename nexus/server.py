@@ -111,7 +111,7 @@ class Handler(BaseHTTPRequestHandler):
                     last = seq
             except OSError:
                 pass
-        elif engine.store and url.path in ("/history","/frame","/incidents","/benchmarks"):
+        elif engine.store and url.path in ("/history","/frame","/incidents","/benchmarks","/audit"):
             try:
                 data = engine.store.query(url.path, url.query)
             except ValueError:

@@ -45,7 +45,7 @@ function present(f){
 }
 function updateDetails(){
  if(!frame)return;
- const labels={universe:"Kernelverse",network:"Network",system:"System intelligence",rewind:"Rewind",incidents:"Incident investigation",lab:"Chaos lab"};
+ const labels={universe:"Kernelverse",network:"Network",system:"System intelligence",rewind:"Rewind",incidents:"Incident investigation",lab:"Chaos lab",recovery:"Recovery center"};
  $("#heading").textContent=labels[view];
  const visual=["universe","rewind"].includes(view);
  canvas.hidden=!visual;$("#details").hidden=visual;
@@ -129,7 +129,7 @@ async function changeView(){
  stopPlayback();request++;const historical=view==="rewind";
  $("#archive").hidden=!historical;$("#pause").disabled=historical;
  $("#mode").textContent=historical?"RECORDED":paused?"PAUSED":"LIVE";
- if(view==="incidents"||view==="lab")loadReports(view);
+ if(["incidents","lab","recovery"].includes(view))loadReports(view);
  if(!historical){if(latest&&!paused)present(latest);else updateDetails();return}
  nodes.clear();frame=null;visible=[];$("#directory").replaceChildren();$("#inspect").replaceChildren();$("#subject").textContent="Select a process";
  $("#heading").textContent="Rewind";canvas.hidden=true;$("#details").hidden=false;$("#details").textContent="Loading recorded samples…";$("#metrics").textContent="";
@@ -144,8 +144,8 @@ $("#play").onclick=()=>{if(playback){stopPlayback();return}if(!archive.length)re
 };
 async function loadReports(tab){
  const target=$("#details");target.textContent="Loading reports…";
- try{const rows=await api(tab==="incidents"?"/incidents":"/benchmarks");
+ try{const rows=await api(tab==="incidents"?"/incidents":tab==="recovery"?"/audit":"/benchmarks");
   if(view!==tab)return;
-  target.textContent=rows.map(r=>new Date(r.time*1000).toLocaleString()+"   #"+r.id+"\n"+(r.description||r.scenario)+"\n"+JSON.stringify(r,null,2)).join("\n\n")||"No recorded reports.";
+  target.textContent=rows.map(r=>new Date(r.time*1000).toLocaleString()+"   #"+r.id+"\n"+(r.description||r.scenario||r.stage)+"\n"+JSON.stringify(r,null,2)).join("\n\n")||(tab==="lab"?"Run python3 -m nexus lab run broken-config in a terminal. Completed experiments appear here.":tab==="recovery"?"No fixture approvals or recovery actions recorded.":"No recorded reports.");
  }catch{if(view===tab)target.textContent="Report history unavailable."}
 }

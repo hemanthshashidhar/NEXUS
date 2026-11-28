@@ -20,8 +20,9 @@ class Action:
 
 
 CONFIG=Action("restore-fixture-mode","mode",b"fault\n",b"ready\n","Restore the private worker's mode file.")
-REGISTRY={21: CONFIG}
-SCENARIOS={"broken-config":(21,CONFIG.identifier)}
+DEPENDENCY=Action("restore-fixture-dependency","dependency",None,b"local\n","Recreate the missing private dependency marker.")
+REGISTRY={21: CONFIG,22: DEPENDENCY}
+SCENARIOS={"broken-config":(21,CONFIG.identifier),"missing-dependency":(22,DEPENDENCY.identifier)}
 
 
 def probe(directory):
@@ -98,7 +99,10 @@ def run_lab(scenario,store,approve,*,dry_run=False):
         before=state(directory)
         audit("baseline",{"scenario":scenario,"worker_exit":healthy})
         start=time.monotonic()
-        (directory/"mode").write_bytes(b"fault\n")
+        if scenario=="broken-config":
+            (directory/"mode").write_bytes(b"fault\n")
+        else:
+            (directory/"dependency").unlink()
         code=probe(directory)
         detected_at=time.monotonic()
         incident=diagnose(code)
