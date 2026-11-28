@@ -36,6 +36,22 @@ try{
  await js("document.querySelector('#directory button').click()");
  assert.notEqual(await js("document.querySelector('#subject').textContent"),"Select a process");
  await js("document.querySelector('#pause').click()");assert.equal(await js("document.querySelector('#mode').textContent"),"PAUSED");
+ const point=await until(()=>js(`(() => {
+  const node=paintedNodes.find(n=>!n.end && n.p.id!==selected);
+  if(!node)return null;
+  const box=canvas.getBoundingClientRect();
+  return {x:box.left+node.x,y:box.top+node.y};
+ })()`));
+ await page("Input.dispatchMouseEvent",{type:"mouseMoved",...point});
+ await until(()=>js("canvas.style.cursor==='pointer'"));
+ const prior=await js("selected");
+ await page("Input.dispatchMouseEvent",{type:"mousePressed",button:"left",clickCount:1,...point});
+ await page("Input.dispatchMouseEvent",{type:"mouseReleased",button:"left",clickCount:1,...point});
+ assert.notEqual(await js("selected"),prior);
+ await page("Input.dispatchMouseEvent",{type:"mouseWheel",deltaX:0,deltaY:-300,...point});
+ await until(()=>js("zoom>1"));
+ assert.ok(await js("Math.abs((pointer.x-canvas.clientWidth/2-pan[0])/zoom-(pointer.x-canvas.clientWidth/2))<0.01"));
+ await js("document.querySelector('#reset').click()");
  await js("document.querySelector('#pause').click()");
  const child=spawn("sleep",["2"]);await until(()=>js("frame.processes.some(p=>p.pid==="+child.pid+")"));
  await once(child,"exit");await until(()=>js("!frame.processes.some(p=>p.pid==="+child.pid+")"));

@@ -14,7 +14,7 @@ Use Linux, Python 3.11 or newer with SQLite, and a modern browser. Run from this
 
 Open the complete loopback URL printed in the terminal, including its fragment. This grants read access for that server session. Stop with Ctrl+C. To explore without recording history, run `./nexus-cli serve --no-history`.
 
-**Try the live view.** Start `sleep 12` in another terminal. Search for sleep, select its PID and clear the search to see its family in context. Drag to pan and scroll to zoom. Watch the selected process leave the sample. Open Rewind and move the slider back to inspect it again. Pause freezes the displayed sample while the agent continues recording.
+**Try the live view.** Start `sleep 12` in another terminal. Search for sleep, select its PID and clear the search to see its family in context. Hover over a node to highlight its parent and children. Click to pin that family, or click empty space to clear it. Drag to pan and scroll to zoom around the pointer. Watch the selected process leave the sample. Open Rewind and move the slider back to inspect it again. Pause freezes the displayed sample while the agent continues recording.
 
 ## What works
 

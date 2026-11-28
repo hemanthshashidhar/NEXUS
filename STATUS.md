@@ -1,10 +1,12 @@
 # Project status
 
-**Current milestone.** Milestone 6 complete for the local vertical-slice release candidate. The project has not been published.
+**Current milestone.** Milestone 6 complete for the local vertical-slice release candidate. The original candidate was pushed to GitHub. The latest Kernelverse interaction update is local.
 
 **Completed functionality.** Offline Linux sampling, authenticated loopback stream, interactive 2D Kernelverse, bounded SQLite recording and historical playback, six deterministic diagnostic rules, opt-in metadata-only journal collection, private worker recovery with explicit approval and audit, two reproducible Chaos Lab scenarios, CLI and read-only browser inspectors. Settings expose recorder configuration and session graphics quality.
 
-**Files recently changed.** nexus/collector.py, journal.py, diagnostics.py, history.py, lab.py, server.py, __main__.py, web assets, tests/, scripts/check, nexus-cli, Makefile, CI workflow, benchmarks/, docs/kernelverse.png, README.md, LICENSE, SECURITY.md, CONTRIBUTING.md and project memory.
+**Latest interaction update.** Hover previews a process and highlights its observed parent and children. Clicking pins the selection, clicking empty space clears it, and wheel zoom anchors at the pointer. Changed nexus/web/app.js, tests/browser.mjs, README.md and STATUS.md. All 15 Python tests and syntax checks passed. Headless Chrome verified pointer hover, selection and wheel anchoring alongside the existing live and playback suite.
+
+**Release candidate files.** nexus/collector.py, journal.py, diagnostics.py, history.py, lab.py, server.py, __main__.py, web assets, tests/, scripts/check, nexus-cli, Makefile, CI workflow, benchmarks/, docs/kernelverse.png, README.md, LICENSE, SECURITY.md, CONTRIBUTING.md and project memory.
 
 **Tests and actual results.**
 

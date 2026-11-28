@@ -105,6 +105,25 @@ function updateDetails(){
 
 }
 let quality="auto", paintGap=33;
+let pointer=null, paintedNodes=[];
+function hitTest(points, pointer){
+ if(!pointer)return null;
+ let nearest=null, distance=13;
+ for(const n of points){
+  if(n.end)continue;
+  const d=Math.hypot(n.x-pointer.x,n.y-pointer.y);
+  if(d<distance){nearest=n;distance=d}
+ }
+ return nearest;
+}
+function localPoint(event){
+ const rect=canvas.getBoundingClientRect();
+ return {x:event.clientX-rect.left,y:event.clientY-rect.top};
+}
+function link(child,parent){
+ ctx.moveTo(child.x,child.y);
+ ctx.quadraticCurveTo(child.x*.42+parent.x*.58,(child.y+parent.y)*.5-5,parent.x,parent.y);
+}
 function paint(t){
  requestAnimationFrame(paint);
  if(document.hidden||canvas.hidden||!frame||t-lastPaint<Math.max(quality==="low"?100:paintGap,nodes.size>400?66:33))return;
@@ -126,32 +145,78 @@ function paint(t){
   n.x=n.x==null?x:n.x+(x-n.x)*.35;n.y=n.y==null?y:n.y+(y-n.y)*.35;
   points.push(n);if(!n.end)parents.set(n.p.pid,n);
  }
- ctx.strokeStyle="#2d4c52";ctx.beginPath();
- for(const n of points){const p=parents.get(n.p.parent);if(p){ctx.moveTo(n.x,n.y);ctx.quadraticCurveTo(n.x*.42+p.x*.58,(n.y+p.y)*.5-5,p.x,p.y)}}ctx.stroke();
+ paintedNodes=points;
+ const hovered=hitTest(points,pointer);
+ const pinned=nodes.get(selected);
+ const subject=hovered || (pinned && !pinned.end && parents.get(pinned.p.pid)===pinned ? pinned : null);
+ const family=new Set();
+ canvas.style.cursor=dragging?"grabbing":hovered?"pointer":"grab";
+ if(subject)family.add(subject);
+ ctx.strokeStyle=subject?"#203438":"#2d4c52";ctx.beginPath();
+ const highlighted=[];
  for(const n of points){
-  const active=n.p.cpu>1, focus=n.p.id===selected;
+  const parent=parents.get(n.p.parent);
+  if(!parent||parent.p.start>n.p.start||n.end)continue;
+  if(subject && (n===subject||parent===subject)){
+   highlighted.push([n,parent]);family.add(n);family.add(parent);
+  }else link(n,parent);
+ }
+ ctx.stroke();
+ ctx.strokeStyle="#97d9bf";ctx.lineWidth=1.7;ctx.beginPath();
+ for(const [child,parent] of highlighted)link(child,parent);
+ ctx.stroke();ctx.lineWidth=1;
+ for(const n of points){
+  const active=n.p.cpu>1, focus=n===subject;
   const r=2+Math.min(7,Math.sqrt(n.p.rss/67108864));
   ctx.globalAlpha=n.end?Math.max(0,1-(t-n.end)/800):Math.min(1,.3+(t-n.born)/500);
+  if(subject&&!family.has(n))ctx.globalAlpha*=.35;
   ctx.fillStyle=focus?"#fff":active?"#d3fb81":"#88caca";
   if(active||focus){const halo=ctx.createRadialGradient(n.x,n.y,r,n.x,n.y,r*3.4);
    halo.addColorStop(0,"#aad75d55");halo.addColorStop(1,"#aad75d00");ctx.fillStyle=halo;ctx.fillRect(n.x-r*3.4,n.y-r*3.4,r*6.8,r*6.8);ctx.fillStyle=focus?"#fff":"#d3fb81"}
   ctx.beginPath();ctx.arc(n.x,n.y,r,0,7);ctx.fill();
   if(active||focus){ctx.strokeStyle=focus?"#fff":"#88a552";ctx.beginPath();ctx.arc(n.x,n.y,r+4,0,7);ctx.stroke()}
-  if(focus){ctx.font="12px monospace";ctx.fillText(n.p.name,n.x+r+7,n.y-5)}
+
  }
- ctx.globalAlpha=1;drawMs=+(performance.now()-start).toFixed(2);paintGap=drawMs>18?66:33;
+ ctx.globalAlpha=1;
+ if(subject){
+  const label=subject.p.name+" · "+subject.p.pid+"   "+fmt(subject.p.cpu,"% CPU");
+  ctx.font="12px monospace";
+  const width=Math.min(w-8,ctx.measureText(label).width+18);
+  const x=Math.max(4,Math.min(w-width-4,subject.x+12));
+  const y=Math.max(4,Math.min(h-27,subject.y-33));
+  ctx.fillStyle="#10252c";ctx.fillRect(x,y,width,23);
+  ctx.strokeStyle="#7adcc9";ctx.strokeRect(x,y,width,23);
+  ctx.fillStyle="#ecf2ea";ctx.fillText(label,x+8,y+16,width-16);
+ }
+ drawMs=+(performance.now()-start).toFixed(2);paintGap=drawMs>18?66:33;
 }
 requestAnimationFrame(paint);
-canvas.onwheel=e=>{e.preventDefault();zoom=Math.max(.4,Math.min(4,zoom*Math.exp(-e.deltaY*.001)))};
-canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);dragging=[e.clientX,e.clientY,...pan]};
-canvas.onpointermove=e=>{if(dragging)pan=[dragging[2]+e.clientX-dragging[0],dragging[3]+e.clientY-dragging[1]]};
-canvas.onpointerup=e=>{
- if(dragging&&Math.hypot(e.clientX-dragging[0],e.clientY-dragging[1])<4){
-  const box=canvas.getBoundingClientRect();let best=15, id="";
-  for(const n of nodes.values()){if(n.end||!matches(n.p))continue;const dist=Math.hypot(n.x-e.clientX+box.left,n.y-e.clientY+box.top);if(dist<best){best=dist;id=n.p.id}}
-  if(id)choose(id);
- }dragging=null;
+canvas.onwheel=e=>{
+ e.preventDefault();pointer=localPoint(e);
+ const next=Math.max(.4,Math.min(4,zoom*Math.exp(-e.deltaY*.001)));
+ const ratio=next/zoom;
+ pan=[pointer.x-canvas.clientWidth/2-(pointer.x-canvas.clientWidth/2-pan[0])*ratio,
+      pointer.y-canvas.clientHeight/2-(pointer.y-canvas.clientHeight/2-pan[1])*ratio];
+ zoom=next;
 };
+canvas.onpointerdown=e=>{
+ if(!e.isPrimary||e.button!==0)return;
+ canvas.setPointerCapture(e.pointerId);pointer=null;dragging=[e.clientX,e.clientY,...pan];
+};
+canvas.onpointermove=e=>{
+ if(!e.isPrimary)return;
+ if(dragging)pan=[dragging[2]+e.clientX-dragging[0],dragging[3]+e.clientY-dragging[1]];
+ else if(e.pointerType!=="touch")pointer=localPoint(e);
+};
+canvas.onpointerup=e=>{
+ if(!e.isPrimary)return;
+ if(dragging&&Math.hypot(e.clientX-dragging[0],e.clientY-dragging[1])<4){
+  choose(hitTest(paintedNodes,localPoint(e))?.p.id||"");
+ }
+ dragging=null;pointer=e.pointerType==="touch"?null:localPoint(e);
+};
+canvas.onpointercancel=()=>{dragging=null;pointer=null};
+canvas.onpointerleave=()=>{pointer=null};
 $("#reset").onclick=()=>{pan=[0,0];zoom=1};
 $("#search").oninput=updatePanel;$("#filter").onchange=updatePanel;
 $("#pause").onclick=()=>{paused=!paused;$("#pause").textContent=paused?"Resume view":"Pause view";$("#mode").textContent=paused?"PAUSED":"LIVE";if(!paused&&latest)present(latest)};
