@@ -33,6 +33,8 @@ RULES=(
          "Usage or reserved blocks may limit usable capacity.","Review root filesystem free space and its trend."),
     Rule("High single-process CPU demand",busiest,95,20,"% of one core",
          "A compute-intensive workload may be intentional.","Inspect the busiest process in the evidence frame."),
+    Rule("Repeated journal errors",lambda f:f.get("journal_window_count"),3,0,"new records in poll window",
+         "One or more applications or services may be failing repeatedly.","Review unit names and priority metadata in the recorded frame."),
     Rule("Failed user units",lambda f:len(f["failed_units"]) if f.get("failed_units") is not None else None,1,0,"units",
          "The user manager reports a failed unit.","Inspect the named user unit and its configuration locally."),
 )
@@ -52,7 +54,7 @@ class Diagnostics:
             self.active.clear()
             self.recent.clear()
         self.previous=now
-        for event in f.get("events",[])[:16]:
+        for event in f.get("events",[])[-16:]:
             self.recent.append(dict(event,time=now))
         reports=[]
         for rule in self.rules:
@@ -60,7 +62,12 @@ class Diagnostics:
             if value is None or value<rule.threshold:
                 self.active.pop(rule.name,None)
                 continue
-            state=self.active.setdefault(rule.name,dict(since=now,samples=0,sent=False))
+            subject=None
+            if rule.measure is busiest:
+                subject=max(f["processes"],key=lambda p:p["cpu"] or 0)["id"]
+                if self.active.get(rule.name,{}).get("subject")!=subject:
+                    self.active.pop(rule.name,None)
+            state=self.active.setdefault(rule.name,dict(since=now,samples=0,sent=False,subject=subject))
             state["samples"]+=1
             if state["sent"] or now-state["since"]<rule.duration:
                 continue
@@ -68,7 +75,7 @@ class Diagnostics:
             evidence=dict(value=round(value,2),units=rule.units,threshold=rule.threshold,
                           since=state["since"],observed_at=now,samples=state["samples"])
             if rule.measure is busiest:
-                evidence["process"]=max(f["processes"],key=lambda p:p["cpu"] or 0)["id"]
+                evidence["process"]=subject
             if rule.name=="Failed user units":
                 evidence["units_observed"]=f["failed_units"]
             reports.append(dict(description=rule.name,severity="warning",evidence=evidence,

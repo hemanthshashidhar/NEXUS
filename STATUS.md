@@ -1,8 +1,24 @@
 # Project status
-Current milestone: 5, Chaos Lab complete.
-Completed: two bounded private-worker experiments, genuine readiness probes, allowlisted repairs, healthy controls, six persisted sample benchmark results and read-only recovery/benchmark views.
-Recently changed: lab.py, server.py, web assets, benchmarks/run.py and sample.json, architecture and status.
-Tests: 9 Python tests passed. Three runs per scenario, six correct diagnoses and verified repairs, zero false positives on six healthy probes, zero unexpected changes to other fixture files. Median detection 114.611 ms, median recovery 108.313 ms in this run.
-Blockers: none for release preparation.
-Next: verify history and interactions in the browser, profile the sampler, document operation and limitations, review local privacy and security.
-Remaining critical work: release testing, documentation and final checkpoint.
+
+**Current milestone.** Milestone 6 complete for the local vertical-slice release candidate. The project has not been published.
+
+**Completed functionality.** Offline Linux sampling, authenticated loopback stream, interactive 2D Kernelverse, bounded SQLite recording and historical playback, six deterministic diagnostic rules, opt-in metadata-only journal collection, private worker recovery with explicit approval and audit, two reproducible Chaos Lab scenarios, CLI and read-only browser inspectors. Settings expose recorder configuration and session graphics quality.
+
+**Files recently changed.** nexus/collector.py, journal.py, diagnostics.py, history.py, lab.py, server.py, __main__.py, web assets, tests/, scripts/check, nexus-cli, Makefile, CI workflow, benchmarks/, docs/kernelverse.png, README.md, LICENSE, SECURITY.md, CONTRIBUTING.md and project memory.
+
+**Tests and actual results.**
+
+- ./scripts/check passed. Fifteen Python tests, Python compilation and JavaScript syntax checks. Covers process lifetime, missing procfs, denied reads, journal metadata filtering, deduplication, individual rules, duration and reset, invalid and corrupt database input, private storage, retention, approval refusal, dry-run, verification and rollback.
+- node tests/browser.mjs passed on the final tree using real loopback sockets and a temporary Chrome profile. Checked token denial, forbidden mutation, client disconnect, new and terminated real process visibility, selection, search, pause, network view, historical selection and playback, settings and hidden panel layout. Inspected the actual screenshot.
+- Isolated CLI smoke run passed for dry-run proposal, approved real fixture repair, incident explanation and audit retrieval.
+- Six benchmark trials across two scenarios passed. Six healthy controls produced zero false positives. Six repairs passed readiness verification with zero unexpected changes to other fixture files. Median detection 114.611 ms, recovery 108.313 ms. See benchmarks/sample.json.
+- Headless full-host view displayed 375 processes with 0.7–1.7 ms JavaScript canvas submission time in twelve observations. Separate sampler benchmark saw only three namespace-visible processes, 1.22% sampler process CPU at 0.5 s interval and 18,552 KiB peak RSS. Neither measurement establishes interactive desktop frame rate or long-run overhead.
+- make was absent on this development host. The dependency-free scripts/check entry point passed directly. The hosted CI workflow has not run.
+
+**Local checkpoints.** The early system-memory and system-intelligence commits captured imports before their modules were staged. Independently tested local branches checkpoint/system-memory (9602649, five tests) and checkpoint/system-intelligence (36413e0, seven tests) provide runnable snapshots for these milestones. Use these refs for historical checkout. Later milestones and the current branch include the required modules.
+
+**Current blockers.** None for running the local candidate. Journal visibility and the user manager depend on session permissions. The sandbox lacks user-manager access and needs explicit approval for loopback tests and Git writes.
+
+**Next exact implementation task.** Run the default two-second recorder against a dedicated state directory for a 24-hour endurance study. Measure CPU, RSS growth, storage bound and collection gaps at multiple process counts. Use those measurements to prioritize changes before public release.
+
+**Remaining critical work.** Endurance and battery measurements, broader Fedora/namespace coverage, public naming and vulnerability-reporting contact review. Optional cgroup/package history, statistical baselines, advanced rendering and additional isolation backends are deferred. Host-service recovery is outside the implemented action registry.

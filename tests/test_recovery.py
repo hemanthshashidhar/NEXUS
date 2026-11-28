@@ -23,3 +23,17 @@ class RecoveryTests(unittest.TestCase):
                 r=run_lab("broken-config",store,lambda _: "wrong",dry_run=dry)
                 self.assertFalse(r["recovery_success"])
             self.assertNotIn("execution_started",[a["stage"] for a in store.query("/audit")])
+
+    def test_failed_verification_rolls_back(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        from nexus.lab import execute
+        with tempfile.TemporaryDirectory() as d:
+            directory=Path(d)
+            target=directory/"mode"
+            target.write_bytes(b"fault\n")
+            stages=[]
+            with patch("nexus.lab.probe",return_value=21):
+                self.assertFalse(execute(directory,21,"restore-fixture-mode",lambda s,_:stages.append(s)))
+            self.assertEqual(target.read_bytes(),b"fault\n")
+            self.assertIn("rolled_back",stages)

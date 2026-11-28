@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass
 from pathlib import Path
 
 
@@ -39,7 +39,7 @@ def diagnose(code):
         return None
     return dict(description="Fixture readiness failure",severity="error",
                 evidence={"worker_exit":code,"probe":"PING request received no successful reply"},
-                possible_cause=action.effect,confidence="Protocol-specific exit status identifies a fixture precondition.",
+                possible_cause="Invalid worker mode file." if code==21 else "Required dependency marker is absent.",confidence="Protocol-specific exit status identifies a fixture precondition.",
                 next_check="Compare the fixture file with the action precondition.",related=[],
                 recovery=action.identifier)
 
@@ -111,6 +111,7 @@ def run_lab(scenario,store,approve,*,dry_run=False):
         verified=None
         elapsed=None
         incident_id=None
+        proposal=None
         if detected:
             incident_id=store.report("incident",dict(incident,run=run_id,scenario=scenario))
             audit("detected",{"incident":incident_id,"worker_exit":code})
@@ -131,6 +132,8 @@ def run_lab(scenario,store,approve,*,dry_run=False):
                 healthy_probes=1,detection_ms=round((detected_at-start)*1000,3),
                 recovery_success=verified,recovery_ms=None if elapsed is None else round(elapsed*1000,3),
                 unexpected_fixture_changes=unexpected,cleanup_verified=not directory.exists(),dry_run=dry_run)
+    if dry_run:
+        report["proposal"]=proposal
     store.report("benchmark",report)
     return report
 

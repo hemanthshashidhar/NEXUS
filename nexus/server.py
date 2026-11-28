@@ -2,6 +2,7 @@
 import hmac
 import json
 import secrets
+import signal
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -16,8 +17,8 @@ ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascri
 
 
 class Engine:
-    def __init__(self, interval, store=None):
-        self.collector = Collector()
+    def __init__(self, interval, store=None, journal=False):
+        self.collector = Collector(journal=journal)
         self.diagnostics = Diagnostics(interval)
         self.interval = interval
         self.store = store
@@ -30,6 +31,9 @@ class Engine:
         while not self.stop.is_set():
             tick = time.monotonic()
             frame = self.collector.sample()
+            frame["settings"] = dict(interval_seconds=self.interval, recording=bool(self.store),
+                                     retention_days=self.store.days if self.store else None,
+                                     storage_mib=self.store.limit//1048576 if self.store else None)
             frame["incidents"] = self.diagnostics.evaluate(frame)
             if self.store:
                 try:
@@ -87,7 +91,12 @@ class Handler(BaseHTTPRequestHandler):
         server = self.server
         if self.headers.get("Host") != f"127.0.0.1:{server.server_port}":
             return self.send_error(403)
-        url = urlsplit(self.path)
+        if len(self.path)>1024 or self.headers.get("Transfer-Encoding") or self.headers.get("Content-Length","0")!="0":
+            return self.send_error(400)
+        try:
+            url = urlsplit(self.path)
+        except ValueError:
+            return self.send_error(400)
         if url.path in ASSETS and not url.query:
             file, mime = ASSETS[url.path]
             self.headers_for(mime)
@@ -122,17 +131,21 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
 
 
-def serve(port, interval, store=None):
-    engine = Engine(interval, store)
+def serve(port, interval, store=None, journal=False):
+    engine = Engine(interval, store, journal)
     with Server(port, engine) as server:
         print(f"Open http://127.0.0.1:{server.server_port}/#{server.token}", flush=True)
         worker = threading.Thread(target=engine.run)
         worker.start()
+        def stop_server(*_):
+            raise KeyboardInterrupt
+        previous = signal.signal(signal.SIGTERM, stop_server)
         try:
             server.serve_forever()
         except KeyboardInterrupt:
             pass
         finally:
+            signal.signal(signal.SIGTERM, previous)
             engine.stop.set()
             with engine.condition:
                 engine.condition.notify_all()

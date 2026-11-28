@@ -1,3 +1,4 @@
+import tempfile
 import subprocess
 import unittest
 from unittest.mock import patch
@@ -27,3 +28,13 @@ class CoreTests(unittest.TestCase):
         self.assertIsNone(f["cpu"])
         self.assertIn("memory", f["errors"])
         self.assertTrue(f["processes"])
+
+
+    def test_absent_proc_tree(self):
+        with tempfile.TemporaryDirectory() as d:
+            c=Collector(Path(d))
+            frame=c.sample()
+            self.assertTrue(frame["boot"].startswith("session-"))
+            self.assertIn("boot_id",frame["errors"])
+            self.assertIsNone(frame["memory"])
+            self.assertEqual(frame["processes"],[])

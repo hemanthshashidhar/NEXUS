@@ -11,13 +11,18 @@ const server=spawn("python3",["-u","-m","nexus","serve","--interval","0.5"],{env
 let chrome;
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 async function until(f){for(let i=0;i<100;i++){const result=await f();if(result)return result;await delay(100)}throw Error("condition timed out")}
-const deadline=setTimeout(()=>{server.kill("SIGINT");chrome?.kill();process.exitCode=1},30000);
+const deadline=setTimeout(()=>{server.kill("SIGTERM");chrome?.kill();process.exitCode=1},30000);
 try{
  const [line]=await once(server.stdout,"data");
  const url=line.toString().trim().split(" ").at(-1);
  const base=url.split("#")[0], auth={Authorization:"Bearer "+url.split("#")[1]};
  assert.equal((await fetch(base+"stream")).status,403);
  assert.equal((await fetch(base+"../etc/passwd",{headers:auth})).status,404);
+ assert.equal((await fetch(base+"frame?bogus",{headers:auth})).status,400);
+ assert.equal((await fetch(base+"repair",{headers:auth,method:"POST"})).status,501);
+ const disconnected=new AbortController();
+ const streamed=await fetch(base+"stream",{headers:auth,signal:disconnected.signal});
+ assert.equal(streamed.status,200);disconnected.abort();
  chrome=spawn("google-chrome",["--headless","--disable-background-networking","--disable-component-update","--disable-sync","--no-first-run","--no-default-browser-check","--disable-extensions","--window-size=1360,900","--user-data-dir="+join(dir,"browser"),"--remote-debugging-pipe","about:blank"],{stdio:["ignore","ignore","ignore","pipe","pipe"]});
  let seq=0,buffer="";const pending=new Map();
  chrome.stdio[4].setEncoding("utf8");chrome.stdio[4].on("data",s=>{buffer+=s;let i;while((i=buffer.indexOf("\0"))>=0){const m=JSON.parse(buffer.slice(0,i));buffer=buffer.slice(i+1);if(pending.has(m.id)){pending.get(m.id)(m);pending.delete(m.id)}}});
@@ -37,14 +42,30 @@ try{
  await js("document.querySelector('[data-view=network]').click()");
  assert.match(await js("document.querySelector('#details').textContent"),/Receive/);
  await js("document.querySelector('[data-view=universe]').click()");
+ await js("document.querySelector('[data-view=rewind]').click()");
+ await until(()=>js("archive.length>1 && document.querySelector('#timestamp').textContent.includes('observed changes')"));
+ await js("document.querySelector('#cursor').value=0;document.querySelector('#cursor').dispatchEvent(new Event('input'))");
+ await until(()=>js("frame.time===archive[0].time"));
+ await js("document.querySelector('#play').click()");await until(()=>js("frame.time>archive[0].time"));
+ await js("document.querySelector('[data-view=universe]').click()");
+ await js("document.querySelector('#search').value='python';document.querySelector('#search').dispatchEvent(new Event('input'))");
+ assert.ok(await js("visible.every(p=>p.name.toLowerCase().includes('python'))"));
+ await js("document.querySelector('#search').value='';document.querySelector('#search').dispatchEvent(new Event('input'))");
+ assert.equal(await js("getComputedStyle(document.querySelector('#details')).display"),"none");
+ await js("document.querySelector('[data-view=settings]').click()");
+ assert.match(await js("document.querySelector('#details').textContent"),/Sample interval/);
+ await js("document.querySelector('[data-view=universe]').click()");
+ const costs=[],collection=[];
+ for(let i=0;i<12;i++){await delay(200);costs.push(await js("drawMs"));collection.push(await js("frame.collection_ms"))}
  if(process.argv.includes("--capture")){
+  await writeFile("benchmarks/browser-sample.json",JSON.stringify({headless:true,observations:costs.length,process_count:await js("frame.processes.length"),canvas_submission_ms:costs,latest_collection_ms:collection},null,2)+"\n");
   await mkdir("docs",{recursive:true});const {data}=await page("Page.captureScreenshot",{format:"png"});
   await writeFile("docs/kernelverse.png",Buffer.from(data,"base64"));
  }
- console.log("PASS live updates, authorization, process lifecycle, selection, pause and network view; last canvas draw ms =",await js("drawMs"));
- await call("Browser.close");
+ console.log("PASS live updates, authorization, disconnect, process lifecycle, selection, search, pause, network, history playback and settings; last canvas draw ms =",await js("drawMs"));
+ chrome.stdio[3].end();
 }finally{
- clearTimeout(deadline);server.kill("SIGINT");
+ clearTimeout(deadline);server.kill("SIGTERM");
  if(chrome&&chrome.exitCode===null&&chrome.signalCode===null){await Promise.race([once(chrome,"exit"),delay(1500)]);if(chrome.exitCode===null)chrome.kill()}
  await rm(dir,{recursive:true,force:true,maxRetries:3});
 }

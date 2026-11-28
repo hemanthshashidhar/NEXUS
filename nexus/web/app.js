@@ -21,8 +21,14 @@ function updatePanel(){
  visible=frame.processes.filter(matches).sort((a,b)=>(b.cpu||0)-(a.cpu||0)||b.rss-a.rss);
  const p=frame.processes.find(x=>x.id===selected);
  $("#subject").textContent=p?p.name:selected?"Outside this sample":"Select a process";
- const rows=p?[["PID",p.pid],["Parent PID",p.parent],["CPU · 1 core",fmt(p.cpu,"%")],["Resident",mib(p.rss)],["Threads",p.threads],["State",p.state]]:[];
+ const rows=p?[["PID",p.pid],["Executable",p.executable||"unavailable"],["Parent PID",p.parent],["CPU · 1 core",fmt(p.cpu,"%")],["Resident",mib(p.rss)],["Threads",p.threads],["State",p.state]]:[];
  $("#inspect").replaceChildren(...rows.flatMap(([k,v])=>["dt","dd"].map((tag,i)=>{const el=document.createElement(tag);el.textContent=i?v:k;return el})));
+ const tree=$("#tree");
+ tree.replaceChildren();
+ if(p){
+  const relatives=frame.processes.filter(q=>q.pid===p.parent||q.parent===p.pid);
+  for(const q of relatives.slice(0,32)){const b=document.createElement("button");b.textContent=(q.pid===p.parent?"↑ ":"↳ ")+q.name+" · "+q.pid;b.onclick=()=>choose(q.id);tree.append(b)}
+ }
  $("#directory").replaceChildren(...visible.slice(0,100).map(p=>{const b=document.createElement("button");b.textContent=p.name;const s=document.createElement("span");s.textContent=p.pid;b.append(s);b.onclick=()=>choose(p.id);return b}));
  $("#count").textContent=visible.length+" processes";
 }
@@ -30,61 +36,110 @@ function present(f){
  frame=f;
  const ids=new Set(f.processes.map(p=>p.id)), now=performance.now();
  for(const [id,n] of nodes){if(!ids.has(id)){if(!n.end)n.end=now;else if(now-n.end>800)nodes.delete(id)}}
- const byPid=new Map(f.processes.map(p=>[p.pid,p]));
+ const families=new Map(),byPid=new Map(f.processes.map(p=>[p.pid,p]));
  for(const p of f.processes){
-  let ancestor=p, parent=byPid.get(p.parent);
-  for(let depth=0;parent&&parent.pid>2&&depth<12;depth++){ancestor=parent;parent=byPid.get(parent.parent)}
-  const axis=hash(ancestor.id)/4294967296*Math.PI*2;
-  const angle=axis+(hash(p.id+"a")/4294967296-.5)*.95;
-  const radius=.13+.79*Math.sqrt(hash(p.id+"r")/4294967296);
-  const n=nodes.get(p.id)||{born:now};Object.assign(n,{p,angle,radius,end:0});nodes.set(p.id,n);
+  const parent=byPid.get(p.parent);
+  const group=parent&&parent.start<=p.start&&parent.pid!==p.pid?p.parent:0;
+  if(!families.has(group))families.set(group,[]);
+  families.get(group).push(p);
  }
+ const weights=new Map();
+ function weight(p,depth){if(weights.has(p.id))return weights.get(p.id);
+  weights.set(p.id,1);
+  const children=depth<24?(families.get(p.pid)||[]):[];
+  const total=Math.max(1,children.reduce((n,c)=>n+weight(c,depth+1),0));
+  weights.set(p.id,total);return total;
+ }
+ const roots=families.get(0)||[];roots.forEach(p=>weight(p,0));
+ function sector(group,start,end,depth){
+  if(depth>24)return;
+  const total=group.reduce((n,p)=>n+(weights.get(p.id)||1),0);let cursor=start;
+  for(const p of group){
+   const span=(end-start)*(weights.get(p.id)||1)/total, angle=cursor+span/2;
+   const children=families.get(p.pid)||[];
+   const radius=children.length?Math.min(.8,.11+depth*.115):.64+(hash(p.id)%300)/1000;
+   const n=nodes.get(p.id)||{born:now};
+   Object.assign(n,{p,angle,radius,end:0});nodes.set(p.id,n);
+   if(children.length)sector(children,cursor,cursor+span,depth+1);
+   cursor+=span;
+  }
+ }
+ sector(roots,-Math.PI,Math.PI,0);
  updatePanel();
  $("#metrics").textContent="CPU  "+fmt(f.cpu,"%")+"     /     AVAILABLE MEMORY  "+(f.memory?mib(f.memory.MemAvailable):"unavailable")+"     /     COLLECTOR  "+fmt(f.collection_ms," ms")+"     /     "+new Date(f.time*1000).toLocaleTimeString();
  updateDetails();
 }
 function updateDetails(){
  if(!frame)return;
- const labels={universe:"Kernelverse",network:"Network",system:"System intelligence",rewind:"Rewind",incidents:"Incident investigation",lab:"Chaos lab",recovery:"Recovery center"};
+ const labels={universe:"Kernelverse",network:"Network",system:"System intelligence",rewind:"Rewind",incidents:"Incident investigation",lab:"Chaos lab",recovery:"Recovery center",settings:"Settings"};
  $("#heading").textContent=labels[view];
  const visual=["universe","rewind"].includes(view);
  canvas.hidden=!visual;$("#details").hidden=visual;
  $("#sceneLabel").textContent=visual?"PROCESS CONSTELLATION":labels[view].toUpperCase();
- if(view==="network")$("#details").textContent=(frame.network||[]).map(n=>n.name+"\n  Receive  "+fmt(n.rates?.[0]," B/s")+"    Transmit  "+fmt(n.rates?.[1]," B/s")).join("\n\n")||"Network statistics unavailable";
- if(view==="system")$("#details").textContent=JSON.stringify({cpu_percent:frame.cpu,memory_bytes:frame.memory,root_filesystem_bytes:frame.disk,load:frame.load,pressure_avg10_percent:frame.pressure,device_bytes_per_second:frame.io,collector_errors:frame.errors,skipped_processes:frame.skipped,canvas_draw_ms:drawMs},null,2);
+ const target=$("#details");
+ if(view==="network"){
+  const rows=(frame.network||[]).map(n=>panel(n.name,[
+   ["Receive",fmt(n.rates?.[0]," B/s")],["Transmit",fmt(n.rates?.[1]," B/s")],
+   ["Received since interface start",mib(n.rx)],["Transmitted",mib(n.tx)]]));
+  target.replaceChildren(...rows);if(!rows.length)target.textContent="Interface statistics unavailable.";
+ }
+ if(view==="system"){
+  const m=frame.memory,d=frame.disk;
+  target.replaceChildren(panel("System measurements",[
+   ["CPU utilization",fmt(frame.cpu,"%")],["Load · 1 / 5 / 15 min",frame.load?.map(x=>fmt(x)).join(" / ")],
+   ["Available memory",m?mib(m.MemAvailable):"unavailable"],["Swap used",m?mib(m.SwapTotal-m.SwapFree):"unavailable"],
+   ["Root filesystem free",d?mib(d.free):"unavailable"],["Uptime",fmt(frame.uptime/3600," h")]]),
+   panel("Pressure stalls · 10 s average",Object.entries(frame.pressure).map(([k,v])=>[k,fmt(v?.some,"%")])),
+   panel("Block devices · read / write",(frame.io||[]).map(device=>[device.name,device.rates?.map(x=>fmt(x/1024," KiB/s")).join(" / ")||"first sample"])),
+   panel("Agent health",[["Frame collection",fmt(frame.collection_ms," ms")],["Skipped process records",frame.skipped],
+    ["Failed user units",frame.failed_units?.join(", ")|| (frame.failed_units?"none":"unavailable")],
+    ...Object.entries(frame.errors)]));
+ }
+ if(view==="settings"){
+  const config=frame.settings||{};
+  target.replaceChildren(panel("Local recorder",[["Sample interval",fmt(config.interval_seconds," s")],
+   ["Recording",config.recording?"enabled":"off"],["Retention",fmt(config.retention_days," days")],["Database limit",fmt(config.storage_mib," MiB")]]),
+   panel("Privacy",[["Transport","Authenticated loopback"],["Process metadata","Name, executable basename and counters"],["AI providers","None configured"]]));
+  const b=document.createElement("button");b.textContent="Graphics quality · "+quality;b.onclick=()=>{quality=quality==="auto"?"low":"auto";updateDetails()};target.append(b);
+ }
+
 }
+let quality="auto", paintGap=33;
 function paint(t){
  requestAnimationFrame(paint);
- if(document.hidden||canvas.hidden||!frame||t-lastPaint<(nodes.size>400?66:33))return;
- lastPaint=t;const start=performance.now(), w=canvas.clientWidth,h=canvas.clientHeight,d=Math.min(devicePixelRatio,1.5);
+ if(document.hidden||canvas.hidden||!frame||t-lastPaint<Math.max(quality==="low"?100:paintGap,nodes.size>400?66:33))return;
+ lastPaint=t;const start=performance.now(), w=canvas.clientWidth,h=canvas.clientHeight,d=Math.min(devicePixelRatio,quality==="low"?1:1.5);
  if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)}
  ctx.setTransform(d,0,0,d,0,0);ctx.fillStyle="#0a151c";ctx.fillRect(0,0,w,h);
- const cx=w/2+pan[0],cy=h/2+pan[1],scale=Math.min(w*.46,h*.54)*zoom;
+ const cx=w/2+pan[0],cy=h/2+pan[1],scale=Math.min(w*.46,h*.83)*zoom, flatten=Math.min(.83,h*.45*zoom/scale);
  const glow=ctx.createRadialGradient(cx,cy,0,cx,cy,scale*1.1);
  glow.addColorStop(0,frame.incidents?.length?"#51372a":frame.pressure?.memory?.some>5?"#412b28":"#163336");glow.addColorStop(1,"#0a151c");ctx.fillStyle=glow;ctx.fillRect(0,0,w,h);
  ctx.lineWidth=1;ctx.strokeStyle="#284044";
- for(const r of [.2,.4,.6,.8,1]){ctx.beginPath();ctx.ellipse(cx,cy,scale*r,scale*r*.83,-.18,0,2*Math.PI);ctx.stroke()}
- for(let i=0;i<72;i++){const a=i*Math.PI/36;ctx.beginPath();ctx.moveTo(cx+Math.cos(a)*scale,cy+Math.sin(a)*scale*.83);ctx.lineTo(cx+Math.cos(a)*scale*(i%6?1.009:1.035),cy+Math.sin(a)*scale*.83*(i%6?1.009:1.035));ctx.stroke()}
+ for(const r of [.2,.4,.6,.8,1]){ctx.beginPath();ctx.ellipse(cx,cy,scale*r,scale*r*flatten,0,0,2*Math.PI);ctx.stroke()}
+ for(let i=0;i<72;i++){const a=i*Math.PI/36;ctx.beginPath();ctx.moveTo(cx+Math.cos(a)*scale,cy+Math.sin(a)*scale*flatten);ctx.lineTo(cx+Math.cos(a)*scale*(i%6?1.009:1.035),cy+Math.sin(a)*scale*flatten*(i%6?1.009:1.035));ctx.stroke()}
  const display=new Set(visible.slice(0,1200).map(p=>p.id));display.add(selected);
  const points=[],parents=new Map();
  for(const n of nodes.values()){
   if(n.end?t-n.end>800:!display.has(n.p.id))continue;
   const a=n.angle+.018*Math.sin((paused?frame.time:t/1000)*.7+n.angle)*Math.min(n.p.cpu||0,100)/100;
-  n.x=cx+Math.cos(a)*scale*n.radius;n.y=cy+Math.sin(a)*scale*n.radius*.83;
+  const x=cx+Math.cos(a)*scale*n.radius,y=cy+Math.sin(a)*scale*n.radius*flatten;
+  n.x=n.x==null?x:n.x+(x-n.x)*.35;n.y=n.y==null?y:n.y+(y-n.y)*.35;
   points.push(n);if(!n.end)parents.set(n.p.pid,n);
  }
- ctx.strokeStyle="#335357";ctx.beginPath();
- for(const n of points){const p=parents.get(n.p.parent);if(p){ctx.moveTo(n.x,n.y);ctx.lineTo(p.x,p.y)}}ctx.stroke();
+ ctx.strokeStyle="#2d4c52";ctx.beginPath();
+ for(const n of points){const p=parents.get(n.p.parent);if(p){ctx.moveTo(n.x,n.y);ctx.quadraticCurveTo(n.x*.42+p.x*.58,(n.y+p.y)*.5-5,p.x,p.y)}}ctx.stroke();
  for(const n of points){
   const active=n.p.cpu>1, focus=n.p.id===selected;
   const r=2+Math.min(7,Math.sqrt(n.p.rss/67108864));
   ctx.globalAlpha=n.end?Math.max(0,1-(t-n.end)/800):Math.min(1,.3+(t-n.born)/500);
-  ctx.fillStyle=focus?"#fff":active?"#d3fb81":"#78bcb7";
+  ctx.fillStyle=focus?"#fff":active?"#d3fb81":"#88caca";
+  if(active||focus){const halo=ctx.createRadialGradient(n.x,n.y,r,n.x,n.y,r*3.4);
+   halo.addColorStop(0,"#aad75d55");halo.addColorStop(1,"#aad75d00");ctx.fillStyle=halo;ctx.fillRect(n.x-r*3.4,n.y-r*3.4,r*6.8,r*6.8);ctx.fillStyle=focus?"#fff":"#d3fb81"}
   ctx.beginPath();ctx.arc(n.x,n.y,r,0,7);ctx.fill();
   if(active||focus){ctx.strokeStyle=focus?"#fff":"#88a552";ctx.beginPath();ctx.arc(n.x,n.y,r+4,0,7);ctx.stroke()}
   if(focus){ctx.font="12px monospace";ctx.fillText(n.p.name,n.x+r+7,n.y-5)}
  }
- ctx.globalAlpha=1;drawMs=+(performance.now()-start).toFixed(2);
+ ctx.globalAlpha=1;drawMs=+(performance.now()-start).toFixed(2);paintGap=drawMs>18?66:33;
 }
 requestAnimationFrame(paint);
 canvas.onwheel=e=>{e.preventDefault();zoom=Math.max(.4,Math.min(4,zoom*Math.exp(-e.deltaY*.001)))};
@@ -107,7 +162,7 @@ async function stream(){
    const res=await fetch("/stream",{headers});if(!res.ok){$("#connection").textContent="ACCESS DENIED · OPEN CLI LINK";return}
    const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();let buffer="";
    for(;;){const {value,done}=await reader.read();if(done)break;buffer+=value;let i;
-    while((i=buffer.indexOf("\n\n"))>=0){const msg=buffer.slice(0,i);buffer=buffer.slice(i+2);if(msg.startsWith("data: ")){latest=JSON.parse(msg.slice(6));$("#connection").textContent="● CONNECTED";if(!paused&&view!=="rewind")present(latest)}}
+    while((i=buffer.indexOf("\n\n"))>=0){const msg=buffer.slice(0,i);buffer=buffer.slice(i+2);if(msg.startsWith("data: ")){latest=JSON.parse(msg.slice(6));$("#connection").textContent="● CONNECTED";if(!paused&&view!=="rewind"){present(latest);if(view==="incidents"&&latest.incidents?.length)loadReports(view)}}}
    }
   }catch{}$("#connection").textContent="RECONNECTING";await new Promise(r=>setTimeout(r,2000));
  }
@@ -120,8 +175,8 @@ async function showFrame(){
  if(!row)return;
  try{const f=await api("/frame?"+row.id);if(n!==request||view!=="rewind")return;
   if(!f)throw Error("expired");
-  nodes.clear();present(f);$("#timestamp").textContent=new Date(f.time*1000).toLocaleString()+" · "+f.events.length+" observed changes";
-  $("#details").hidden=false;$("#details").textContent=f.events.length?f.events.map(e=>e.kind+"  "+e.name+"  PID "+e.subject.split("/")[1]).join("\n"):"No process changes observed in this sample.";
+  nodes.clear();present(f);$("#older").disabled=archive.length<600;$("#timestamp").textContent=new Date(f.time*1000).toLocaleString()+" · "+f.events.length+" observed changes";
+  $("#details").hidden=false;$("#details").textContent=f.events.length?f.events.map(e=>e.kind+"  "+e.name+(e.subject.includes("/")?"  PID "+e.subject.split("/")[1]:"")).join("\n"):"No process changes observed in this sample.";
  }catch{if(view==="rewind")$("#timestamp").textContent="Recorded frame unavailable"}
 }
 function stopPlayback(){clearInterval(playback);playback=null;$("#play").textContent="Play"}
@@ -130,7 +185,7 @@ async function changeView(){
  $("#archive").hidden=!historical;$("#pause").disabled=historical;
  $("#mode").textContent=historical?"RECORDED":paused?"PAUSED":"LIVE";
  if(["incidents","lab","recovery"].includes(view))loadReports(view);
- if(!historical){if(latest&&!paused)present(latest);else updateDetails();return}
+ if(!historical){if(latest)present(latest);else updateDetails();return}
  nodes.clear();frame=null;visible=[];$("#directory").replaceChildren();$("#inspect").replaceChildren();$("#subject").textContent="Select a process";
  $("#heading").textContent="Rewind";canvas.hidden=true;$("#details").hidden=false;$("#details").textContent="Loading recorded samples…";$("#metrics").textContent="";
  try{archive=await api("/history");if(view!=="rewind")return;$("#cursor").max=Math.max(0,archive.length-1);$("#cursor").value=archive.length-1;
@@ -146,6 +201,24 @@ async function loadReports(tab){
  const target=$("#details");target.textContent="Loading reports…";
  try{const rows=await api(tab==="incidents"?"/incidents":tab==="recovery"?"/audit":"/benchmarks");
   if(view!==tab)return;
-  target.textContent=rows.map(r=>new Date(r.time*1000).toLocaleString()+"   #"+r.id+"\n"+(r.description||r.scenario||r.stage)+"\n"+JSON.stringify(r,null,2)).join("\n\n")||(tab==="lab"?"Run python3 -m nexus lab run broken-config in a terminal. Completed experiments appear here.":tab==="recovery"?"No fixture approvals or recovery actions recorded.":"No recorded reports.");
+  target.replaceChildren(...rows.map(r=>{
+   const entries=Object.entries(r).filter(([k])=>!["description","scenario","stage","time","id"].includes(k)).map(([k,v])=>[k.replaceAll("_"," "),v!==null&&typeof v==="object"?JSON.stringify(v,null,2):String(v)]);
+   return panel("#"+r.id+" · "+(r.description||r.stage||r.scenario)+" · "+new Date(r.time*1000).toLocaleTimeString(),entries);
+  }));
+  if(!rows.length)target.textContent=tab==="lab"?"Run python3 -m nexus lab run broken-config in a terminal. Completed experiments appear here.":tab==="recovery"?"No fixture approvals or recovery actions recorded.":"No recorded reports.";
+
  }catch{if(view===tab)target.textContent="Report history unavailable."}
+}
+
+$("#older").onclick=async()=>{stopPlayback();if(!archive.length)return;
+ const rows=await api("/history?"+archive[0].id);if(view!=="rewind")return;
+ if(!rows.length){$("#older").disabled=true;return}
+ archive=rows;$("#cursor").max=rows.length-1;$("#cursor").value=rows.length-1;await showFrame();
+};
+
+function panel(title,entries){
+ const section=document.createElement("section"),heading=document.createElement("h3"),list=document.createElement("dl");
+ section.className="report";heading.textContent=title;section.append(heading,list);
+ for(const [k,v] of entries){const term=document.createElement("dt"),desc=document.createElement("dd");term.textContent=k;desc.textContent=v??"unavailable";list.append(term,desc)}
+ return section;
 }

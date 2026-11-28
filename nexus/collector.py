@@ -3,12 +3,15 @@ import os
 import subprocess
 import shutil
 import time
+import uuid
 from pathlib import Path
-from typing import TypedDict
+from typing import TypedDict, NotRequired
+from .journal import Journal
 
 
 class Event(TypedDict):
     kind: str
+    recorded_time: NotRequired[float]
     subject: str
     name: str
 
@@ -23,21 +26,29 @@ def process_stat(line):
 
 
 class Collector:
-    def __init__(self, proc=Path("/proc")):
+    def __init__(self, proc=Path("/proc"), journal=False):
+        self.journal = Journal() if journal else None
         self.proc = proc
         self.units = None
         self.unit_check = float("-inf")
         self.unit_error = None
+        self.last_units = None
+        self.last_network = None
         self.previous = {}
         self.counters = {}
         self.last = None
-        self.boot = (proc / "sys/kernel/random/boot_id").read_text().strip()
+        self.boot_error = None
+        try:
+            self.boot = str(uuid.UUID((proc / "sys/kernel/random/boot_id").read_text().strip()))
+        except (OSError,ValueError) as exc:
+            self.boot = "session-"+uuid.uuid4().hex
+            self.boot_error = type(exc).__name__
         self.hz = os.sysconf("SC_CLK_TCK")
 
     def sample(self):
         begin = time.monotonic()
         elapsed = begin - self.last if self.last is not None else None
-        errors = {}
+        errors = {"boot_id":self.boot_error} if self.boot_error else {}
         def read(key, fn):
             try:
                 return fn()
@@ -91,7 +102,7 @@ class Collector:
             try:
                 result = subprocess.run(["systemctl","--user","--failed","--type=service",
                     "--no-legend","--plain","--no-pager"],capture_output=True,timeout=.7,
-                    env=dict(os.environ, LC_ALL="C", SYSTEMD_COLORS="0"),check=True)
+                    check=True)
                 self.units = [line.split()[0].decode(errors="replace")[:180] for line in
                               result.stdout.splitlines()[:64] if line.strip()]
                 self.unit_error = None
@@ -114,6 +125,13 @@ class Collector:
                 continue
             key = f"{self.boot}/{p['pid']}/{p['start']}"
             old = self.previous.get(key)
+            if old:
+                p["executable"]=old.get("executable")
+            else:
+                try:
+                    p["executable"]=Path(os.readlink(path/"exe")).name[:160]
+                except OSError:
+                    p["executable"]=None
             p.update(id=key, cpu=round(max(0, p["ticks"]-old["ticks"])*100/self.hz/elapsed, 2)
                      if elapsed and old else None)
             processes[key] = p
@@ -131,5 +149,24 @@ class Collector:
                       uptime=read("uptime", lambda: float((self.proc/"uptime").read_text().split()[0])),
                       pressure={r: read(r+" pressure", lambda: pressure(r)) for r in ("cpu","io","memory")},
                       processes=list(processes.values()), events=events, errors=errors, skipped=skipped)
+        for label,current,previous in (
+            ("user unit failure",set(self.units) if self.units is not None else None,self.last_units),
+            ("interface",{n["name"] for n in sample["network"]} if sample["network"] is not None else None,self.last_network)):
+            if current is not None and previous is not None:
+                for kind, names in (("appeared", current-previous),("disappeared",previous-current)):
+                    events.extend(Event(kind=label+" "+kind,subject=name,name=name) for name in sorted(names))
+            if label=="interface":
+                self.last_network=current
+            else:
+                self.last_units=current
+        if self.journal:
+            sample["journal_window_count"]=None
+            last_poll=self.journal.last
+            fresh=self.journal.poll(sample["time"])
+            events.extend(fresh)
+            if self.journal.error:
+                errors["journal"]=self.journal.error
+            elif last_poll!=self.journal.last:
+                sample["journal_window_count"]=len(fresh)
         sample["collection_ms"] = round((time.monotonic()-begin)*1000, 2)
         return sample

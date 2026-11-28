@@ -14,7 +14,7 @@ class RuleTests(unittest.TestCase):
         self.assertFalse(d.evaluate(dict(time=90,cpu=100)))
 
     def test_individual_rules(self):
-        f=dict(cpu=99,pressure={"memory":{"some":7}},disk={"free":1,"total":100},
+        f=dict(journal_window_count=4,cpu=99,pressure={"memory":{"some":7}},disk={"free":1,"total":100},
                processes=[{"cpu":150,"id":"test"}],failed_units=["fixture.service"])
         for rule in RULES:
             with self.subTest(rule=rule.name):
