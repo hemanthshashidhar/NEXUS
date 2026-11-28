@@ -227,13 +227,14 @@ async function stream(){
    const res=await fetch("/stream",{headers});if(!res.ok){$("#connection").textContent="ACCESS DENIED · OPEN CLI LINK";return}
    const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();let buffer="";
    for(;;){const {value,done}=await reader.read();if(done)break;buffer+=value;let i;
-    while((i=buffer.indexOf("\n\n"))>=0){const msg=buffer.slice(0,i);buffer=buffer.slice(i+2);if(msg.startsWith("data: ")){latest=JSON.parse(msg.slice(6));$("#connection").textContent="● CONNECTED";if(!paused&&view!=="rewind"){present(latest);if(view==="incidents"&&latest.incidents?.length)loadReports(view)}}}
+    while((i=buffer.indexOf("\n\n"))>=0){const msg=buffer.slice(0,i);buffer=buffer.slice(i+2);if(msg.startsWith("data: ")){latest=JSON.parse(msg.slice(6));$("#connection").textContent="● CONNECTED";if(!paused&&view!=="rewind"){present(latest);}}}
    }
   }catch{}$("#connection").textContent="RECONNECTING";await new Promise(r=>setTimeout(r,2000));
  }
 }
 stream();
 let archive=[], playback, request=0;
+let reportTimer, reportGeneration=0;
 async function api(path){const r=await fetch(path,{headers});if(!r.ok)throw Error("history unavailable");return r.json()}
 async function showFrame(){
  const n=++request, row=archive[Number($("#cursor").value)];
@@ -249,7 +250,12 @@ async function changeView(){
  stopPlayback();request++;const historical=view==="rewind";
  $("#archive").hidden=!historical;$("#pause").disabled=historical;
  $("#mode").textContent=historical?"RECORDED":paused?"PAUSED":"LIVE";
- if(["incidents","lab","recovery"].includes(view))loadReports(view);
+ clearTimeout(reportTimer);
+ reportGeneration++;
+ if(["incidents","lab","recovery"].includes(view)){
+  $("#details").textContent="Loading reports…";
+  loadReports(view,reportGeneration);
+ }
  if(!historical){if(latest)present(latest);else updateDetails();return}
  nodes.clear();frame=null;visible=[];$("#directory").replaceChildren();$("#inspect").replaceChildren();$("#subject").textContent="Select a process";
  $("#heading").textContent="Rewind";canvas.hidden=true;$("#details").hidden=false;$("#details").textContent="Loading recorded samples…";$("#metrics").textContent="";
@@ -262,17 +268,32 @@ $("#play").onclick=()=>{if(playback){stopPlayback();return}if(!archive.length)re
  if(+$("#cursor").value>=archive.length-1)$("#cursor").value=0;showFrame();$("#play").textContent="Stop";
  playback=setInterval(()=>{if(+$("#cursor").value>=archive.length-1){stopPlayback();return}$("#cursor").value=+$("#cursor").value+1;showFrame()},750);
 };
-async function loadReports(tab){
- const target=$("#details");target.textContent="Loading reports…";
- try{const rows=await api(tab==="incidents"?"/incidents":tab==="recovery"?"/audit":"/benchmarks");
-  if(view!==tab)return;
+async function loadReports(tab,generation,previous){
+ if(generation!==reportGeneration)return;
+ const target=$("#details");
+ try{
+  if(document.hidden)return;
+  if(latest?.settings?.recording===false){
+   target.textContent="History is disabled for this server. Start ./nexus-cli serve without --no-history to view saved reports.";
+   return;
+  }
+  const rows=await api(tab==="incidents"?"/incidents":tab==="recovery"?"/audit":"/benchmarks");
+  if(generation!==reportGeneration)return;
+  const revision=rows.length+":"+rows[0]?.id+":"+rows.at(-1)?.id;
+  if(revision===previous)return;
+  previous=revision;
   target.replaceChildren(...rows.map(r=>{
    const entries=Object.entries(r).filter(([k])=>!["description","scenario","stage","time","id"].includes(k)).map(([k,v])=>[k.replaceAll("_"," "),v!==null&&typeof v==="object"?JSON.stringify(v,null,2):String(v)]);
    return panel("#"+r.id+" · "+(r.description||r.stage||r.scenario)+" · "+new Date(r.time*1000).toLocaleTimeString(),entries);
   }));
   if(!rows.length)target.textContent=tab==="lab"?"Run python3 -m nexus lab run broken-config in a terminal. Completed experiments appear here.":tab==="recovery"?"No fixture approvals or recovery actions recorded.":"No recorded reports.";
 
- }catch{if(view===tab)target.textContent="Report history unavailable."}
+ }catch{
+  previous=undefined;
+  if(generation===reportGeneration)target.textContent="Report history unavailable. Retrying…";
+ }finally{
+  if(generation===reportGeneration)reportTimer=setTimeout(()=>loadReports(tab,generation,previous),2500);
+ }
 }
 
 $("#older").onclick=async()=>{stopPlayback();if(!archive.length)return;

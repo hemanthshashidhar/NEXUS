@@ -71,6 +71,13 @@ try{
  await js("document.querySelector('[data-view=settings]').click()");
  assert.match(await js("document.querySelector('#details').textContent"),/Sample interval/);
  await js("document.querySelector('[data-view=universe]').click()");
+ await js("document.querySelector('[data-view=lab]').click()");
+ await until(()=>js("document.querySelector('#details').innerText.includes('Completed experiments appear here')"));
+ const experiment=spawn("./nexus-cli",["lab","run","broken-config","--dry-run"],{env:{...process.env,XDG_STATE_HOME:dir},stdio:"ignore"});
+ assert.equal((await once(experiment,"exit"))[0],0);
+ await until(()=>js("document.querySelector('#details .report h3')?.innerText.includes('broken-config')"));
+ assert.ok(await js("document.querySelector('#details').innerText.includes('dry run')"));
+ await js("document.querySelector('[data-view=universe]').click()");
  const costs=[],collection=[];
  for(let i=0;i<12;i++){await delay(200);costs.push(await js("drawMs"));collection.push(await js("frame.collection_ms"))}
  if(process.argv.includes("--capture")){

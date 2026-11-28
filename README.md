@@ -48,7 +48,7 @@ Use `explain ID` for a stored incident and `export FRAME_ID` for one recorded sa
 
 ### Run a recovery demonstration
 
-Run `./nexus-cli lab run broken-config`. The CLI creates a fresh directory, verifies a healthy worker through a PING/PONG exchange, injects an invalid mode, and observes a failed worker startup. Inspect the proposed action and type its exact ID to approve it. NEXUS checks its precondition, records approval, repairs the private file and starts a fresh worker to verify readiness. The report includes the durable incident ID. Open Incidents, Chaos lab or Recovery center in the browser to inspect the results. Reopen the tab to refresh externally created reports.
+Run `./nexus-cli lab run broken-config`. The CLI creates a fresh directory, verifies a healthy worker through a PING/PONG exchange, injects an invalid mode, and observes a failed worker startup. Inspect the proposed action and type its exact ID to approve it. NEXUS checks its precondition, records approval, repairs the private file and starts a fresh worker to verify readiness. The report includes the durable incident ID. Open Incidents, Chaos lab or Recovery center in the browser to inspect the results. The visible report tab checks for new results every 2.5 seconds. The CLI and server must use the same state directory, with history enabled on the server.
 
 | Scenario | Injected ground truth | Only permitted repair |
 | --- | --- | --- |
