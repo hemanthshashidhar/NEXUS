@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from .collector import Collector
+from .diagnostics import Diagnostics
 
 ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
           "/style.css": ("style.css", "text/css")}
@@ -17,6 +18,7 @@ ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascri
 class Engine:
     def __init__(self, interval, store=None):
         self.collector = Collector()
+        self.diagnostics = Diagnostics(interval)
         self.interval = interval
         self.store = store
         self.stop = threading.Event()
@@ -28,9 +30,12 @@ class Engine:
         while not self.stop.is_set():
             tick = time.monotonic()
             frame = self.collector.sample()
+            frame["incidents"] = self.diagnostics.evaluate(frame)
             if self.store:
                 try:
                     self.store.record(frame)
+                    for incident in frame["incidents"]:
+                        self.store.report("incident", incident)
                 except Exception as exc:
                     frame["errors"]["history"] = type(exc).__name__
             with self.condition:

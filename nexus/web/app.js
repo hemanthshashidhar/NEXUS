@@ -9,7 +9,7 @@ let latest, frame, paused=false, view="universe", selected="", zoom=1, pan=[0,0]
 let nodes=new Map(), visible=[], lastPaint=0, drawMs=0;
 const fmt = (v, unit="") => v==null ? "unavailable" : Number(v).toFixed(1)+unit;
 const mib = n => fmt(n/1048576," MiB");
-function hash(s){let h=2166136261;for(const c of s) h=Math.imul(h^c.charCodeAt(0),16777619);return h>>>0}
+function hash(s){let h=2166136261;for(const c of s) h=Math.imul(h^c.charCodeAt(0),16777619);h ^= h>>>16;h=Math.imul(h,0x85ebca6b);return (h^(h>>>13))>>>0}
 function choose(id){selected=id;updatePanel()}
 function matches(p){
  const query=$("#search").value.toLowerCase(), filter=$("#filter").value;
@@ -61,7 +61,7 @@ function paint(t){
  ctx.setTransform(d,0,0,d,0,0);ctx.fillStyle="#0a151c";ctx.fillRect(0,0,w,h);
  const cx=w/2+pan[0],cy=h/2+pan[1],scale=Math.min(w*.46,h*.54)*zoom;
  const glow=ctx.createRadialGradient(cx,cy,0,cx,cy,scale*1.1);
- glow.addColorStop(0,frame.pressure?.memory?.some>5?"#412b28":"#163336");glow.addColorStop(1,"#0a151c");ctx.fillStyle=glow;ctx.fillRect(0,0,w,h);
+ glow.addColorStop(0,frame.incidents?.length?"#51372a":frame.pressure?.memory?.some>5?"#412b28":"#163336");glow.addColorStop(1,"#0a151c");ctx.fillStyle=glow;ctx.fillRect(0,0,w,h);
  ctx.lineWidth=1;ctx.strokeStyle="#284044";
  for(const r of [.2,.4,.6,.8,1]){ctx.beginPath();ctx.ellipse(cx,cy,scale*r,scale*r*.83,-.18,0,2*Math.PI);ctx.stroke()}
  for(let i=0;i<72;i++){const a=i*Math.PI/36;ctx.beginPath();ctx.moveTo(cx+Math.cos(a)*scale,cy+Math.sin(a)*scale*.83);ctx.lineTo(cx+Math.cos(a)*scale*(i%6?1.009:1.035),cy+Math.sin(a)*scale*.83*(i%6?1.009:1.035));ctx.stroke()}
@@ -100,7 +100,7 @@ canvas.onpointerup=e=>{
 $("#reset").onclick=()=>{pan=[0,0];zoom=1};
 $("#search").oninput=updatePanel;$("#filter").onchange=updatePanel;
 $("#pause").onclick=()=>{paused=!paused;$("#pause").textContent=paused?"Resume view":"Pause view";$("#mode").textContent=paused?"PAUSED":"LIVE";if(!paused&&latest)present(latest)};
-document.querySelector("nav").onclick=e=>{if(!e.target.dataset.view)return;view=e.target.dataset.view;document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("active",b===e.target));updateDetails()};
+document.querySelector("nav").onclick=e=>{if(!e.target.dataset.view)return;view=e.target.dataset.view;document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("active",b===e.target));changeView()};
 async function stream(){
  for(;;){
   try{
@@ -113,3 +113,39 @@ async function stream(){
  }
 }
 stream();
+let archive=[], playback, request=0;
+async function api(path){const r=await fetch(path,{headers});if(!r.ok)throw Error("history unavailable");return r.json()}
+async function showFrame(){
+ const n=++request, row=archive[Number($("#cursor").value)];
+ if(!row)return;
+ try{const f=await api("/frame?"+row.id);if(n!==request||view!=="rewind")return;
+  if(!f)throw Error("expired");
+  nodes.clear();present(f);$("#timestamp").textContent=new Date(f.time*1000).toLocaleString()+" · "+f.events.length+" observed changes";
+  $("#details").hidden=false;$("#details").textContent=f.events.length?f.events.map(e=>e.kind+"  "+e.name+"  PID "+e.subject.split("/")[1]).join("\n"):"No process changes observed in this sample.";
+ }catch{if(view==="rewind")$("#timestamp").textContent="Recorded frame unavailable"}
+}
+function stopPlayback(){clearInterval(playback);playback=null;$("#play").textContent="Play"}
+async function changeView(){
+ stopPlayback();request++;const historical=view==="rewind";
+ $("#archive").hidden=!historical;$("#pause").disabled=historical;
+ $("#mode").textContent=historical?"RECORDED":paused?"PAUSED":"LIVE";
+ if(view==="incidents"||view==="lab")loadReports(view);
+ if(!historical){if(latest&&!paused)present(latest);else updateDetails();return}
+ nodes.clear();frame=null;visible=[];$("#directory").replaceChildren();$("#inspect").replaceChildren();$("#subject").textContent="Select a process";
+ $("#heading").textContent="Rewind";canvas.hidden=true;$("#details").hidden=false;$("#details").textContent="Loading recorded samples…";$("#metrics").textContent="";
+ try{archive=await api("/history");if(view!=="rewind")return;$("#cursor").max=Math.max(0,archive.length-1);$("#cursor").value=archive.length-1;
+  if(archive.length)await showFrame();else $("#details").textContent="No recorded samples available.";
+ }catch{if(view==="rewind")$("#details").textContent="History unavailable. Check recording settings."}
+}
+$("#cursor").oninput=showFrame;
+$("#play").onclick=()=>{if(playback){stopPlayback();return}if(!archive.length)return;
+ if(+$("#cursor").value>=archive.length-1)$("#cursor").value=0;showFrame();$("#play").textContent="Stop";
+ playback=setInterval(()=>{if(+$("#cursor").value>=archive.length-1){stopPlayback();return}$("#cursor").value=+$("#cursor").value+1;showFrame()},750);
+};
+async function loadReports(tab){
+ const target=$("#details");target.textContent="Loading reports…";
+ try{const rows=await api(tab==="incidents"?"/incidents":"/benchmarks");
+  if(view!==tab)return;
+  target.textContent=rows.map(r=>new Date(r.time*1000).toLocaleString()+"   #"+r.id+"\n"+(r.description||r.scenario)+"\n"+JSON.stringify(r,null,2)).join("\n\n")||"No recorded reports.";
+ }catch{if(view===tab)target.textContent="Report history unavailable."}
+}

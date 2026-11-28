@@ -1,5 +1,6 @@
 """Unprivileged sampling. No process command lines, environments or log text."""
 import os
+import subprocess
 import shutil
 import time
 from pathlib import Path
@@ -24,6 +25,9 @@ def process_stat(line):
 class Collector:
     def __init__(self, proc=Path("/proc")):
         self.proc = proc
+        self.units = None
+        self.unit_check = float("-inf")
+        self.unit_error = None
         self.previous = {}
         self.counters = {}
         self.last = None
@@ -82,6 +86,20 @@ class Collector:
             return {row.split()[0]: float(row.split()[1].split("=")[1]) for row in
                     (self.proc/"pressure"/resource).read_text().splitlines()}
 
+        if begin-self.unit_check >= 30:
+            self.unit_check = begin
+            try:
+                result = subprocess.run(["systemctl","--user","--failed","--type=service",
+                    "--no-legend","--plain","--no-pager"],capture_output=True,timeout=.7,
+                    env=dict(os.environ, LC_ALL="C", SYSTEMD_COLORS="0"),check=True)
+                self.units = [line.split()[0].decode(errors="replace")[:180] for line in
+                              result.stdout.splitlines()[:64] if line.strip()]
+                self.unit_error = None
+            except (OSError, subprocess.SubprocessError) as exc:
+                self.units = None
+                self.unit_error = type(exc).__name__
+        if self.unit_error:
+            errors["user_services"] = self.unit_error
         processes = {}
         events: list[Event] = []
         skipped = 0
@@ -108,7 +126,7 @@ class Collector:
         self.last = begin if entries is not None else None
         sample = dict(time=time.time(), boot=self.boot, cpu=read("cpu", cpu),
                       memory=read("memory", memory), network=read("network", network),
-                      disk=read("disk", lambda: shutil.disk_usage("/")._asdict()),
+                      failed_units=self.units, disk=read("disk", lambda: shutil.disk_usage("/")._asdict()),
                       io=read("io", disk_io), load=read("load", os.getloadavg),
                       uptime=read("uptime", lambda: float((self.proc/"uptime").read_text().split()[0])),
                       pressure={r: read(r+" pressure", lambda: pressure(r)) for r in ("cpu","io","memory")},
