@@ -1,5 +1,11 @@
 # Project status
 
+## Handoff for November 30, 2026
+
+Resume from the Chaos Lab refresh fix (`2861201`) and the Kernelverse interaction update (`b6c2f1f`). The user plans to bring further changes next session. The endurance study below is the next roadmap item and has not started.
+
+To revisit the last issue, start `./nexus-cli serve`, open its URL and select Chaos Lab. In a second terminal using the same state directory, run `./nexus-cli lab run broken-config --dry-run`. The completed report should appear while the tab stays open. Refresh an older browser page once to load the updated JavaScript. Use `./nexus-cli lab reports` to inspect saved results from the terminal.
+
 **Current milestone.** Milestone 6 complete for the local vertical-slice release candidate. The original candidate was pushed to GitHub. The Kernelverse interaction update was also pushed.
 
 **Completed functionality.** Offline Linux sampling, authenticated loopback stream, interactive 2D Kernelverse, bounded SQLite recording and historical playback, six deterministic diagnostic rules, opt-in metadata-only journal collection, private worker recovery with explicit approval and audit, two reproducible Chaos Lab scenarios, CLI and read-only browser inspectors. Settings expose recorder configuration and session graphics quality.
